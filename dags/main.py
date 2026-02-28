@@ -11,6 +11,7 @@ from api.video_stats import (
     extract_video_data,
     save_to_json
 )
+from data_warehouse.dwh import staging_table, core_table
 
 local_tz = pendulum.timezone("Europe/Malta")
 
@@ -41,10 +42,27 @@ with DAG(
     extract_data = extract_video_data(video_ids)
     save_to_json = save_to_json(extract_data)
 
-    # trigger_update_db = TriggerDagRunOperator(
-    #     task_id="trigger_update_db",
-    #     trigger_dag_id="update_db",
+    trigger_update_db = TriggerDagRunOperator(
+        task_id="trigger_update_db",
+        trigger_dag_id="update_db",
+    )
+
+    playlist_id >> video_ids >> extract_data >> save_to_json >> trigger_update_db
+
+with DAG(
+    dag_id="update_db",
+    default_args=default_args,
+    description="AG to process JSON file and insert data into both staging and core schemas",
+    catchup=False,
+    schedule=None
+) as dag_update:
+
+    update_staging = staging_table()
+    update_core = core_table()
+
+    # trigger_data_quality = TriggerDagRunOperator(
+    #     task_id="trigger_data_quality",
+    #     trigger_dag_id="data_quality",
     # )
 
-    playlist_id >> video_ids >> extract_data >> save_to_json
-
+    update_staging >> update_core
