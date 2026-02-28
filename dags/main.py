@@ -12,8 +12,11 @@ from api.video_stats import (
     save_to_json
 )
 from data_warehouse.dwh import staging_table, core_table
+from data_quality.soda import yt_elt_data_quality
 
 local_tz = pendulum.timezone("Europe/Malta")
+staging_schema = "staging"
+core_schema = "core"
 
 default_args = {
     "owner": "data engineers",
@@ -52,7 +55,7 @@ with DAG(
 with DAG(
     dag_id="update_db",
     default_args=default_args,
-    description="AG to process JSON file and insert data into both staging and core schemas",
+    description="DAG to process JSON file and insert data into both staging and core schemas",
     catchup=False,
     schedule=None
 ) as dag_update:
@@ -60,9 +63,22 @@ with DAG(
     update_staging = staging_table()
     update_core = core_table()
 
-    # trigger_data_quality = TriggerDagRunOperator(
-    #     task_id="trigger_data_quality",
-    #     trigger_dag_id="data_quality",
-    # )
+    trigger_data_quality = TriggerDagRunOperator(
+        task_id="trigger_data_quality",
+        trigger_dag_id="data_quality",
+    )
 
-    update_staging >> update_core
+    update_staging >> update_core >> trigger_data_quality
+
+with DAG(
+        dag_id="data_quality",
+        default_args=default_args,
+        description="DAG to check the data quality on both layers in the db",
+        catchup=False,
+        schedule=None
+) as dag_check:
+
+    soda_validate_staging = yt_elt_data_quality(staging_schema)
+    soda_validate_core = yt_elt_data_quality(core_schema)
+
+    soda_validate_staging >> soda_validate_core
